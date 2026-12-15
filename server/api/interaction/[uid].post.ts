@@ -29,7 +29,7 @@ export default defineEventHandler(async (event) => {
 
   const body = await readBody(event)
   const { message, signature } = body
-  if (!message || !signature) {
+  if (typeof message !== 'string' || !message || !signature) {
     throw createError({
       statusCode: 400,
       statusMessage: 'Missing message or signature',
@@ -42,6 +42,9 @@ export default defineEventHandler(async (event) => {
   let siweMessage: SiweMessage
   try {
     siweMessage = new SiweMessage(message)
+    if (siweMessage.prepareMessage() !== message) {
+      throw new Error('SIWE message changed during parsing')
+    }
   } catch {
     throw createError({
       statusCode: 400,

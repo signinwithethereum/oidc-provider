@@ -597,6 +597,17 @@ describe.skipIf(!serverAvailable)('siwe-oidc', () => {
   })
 
   describe('SIWE message validation', () => {
+    it('requires a signed string instead of JSON fields', async () => {
+      const { uid, cookies } = await startInteraction()
+      const res = await fetch(apiUrl(`/api/interaction/${uid}`), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', cookie: cookies },
+        body: JSON.stringify({ message: {}, signature: '0x' }),
+      })
+      expect(res.status).toBe(400)
+      expect((await res.json()).statusMessage).toBe('Missing message or signature')
+    })
+
     it('rejects SIWE message with empty address line', async () => {
       const { uid, cookies } = await startInteraction()
 

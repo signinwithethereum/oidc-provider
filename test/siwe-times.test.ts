@@ -8,6 +8,28 @@ const NOW = Date.parse('2026-01-01T00:00:00Z')
 const iso = (offsetMs: number) => new Date(NOW + offsetMs).toISOString()
 
 describe('validateSiweTimestamps', () => {
+  it.each(['issuedAt', 'expirationTime', 'notBefore'])(
+    'rejects malformed %s even without a configured limit',
+    (field) => {
+      for (const value of [
+        'not-a-date',
+        '2016-12-31T23:59:60Z',
+        '2024-02-30T12:00:00Z',
+        '',
+        null,
+        false,
+      ]) {
+        expect(
+          validateSiweTimestamps(
+            { [field]: value },
+            { expirationTime: 0, notBefore: 0 },
+            NOW,
+          ),
+        ).toEqual({ field, reason: 'invalid_format' })
+      }
+    },
+  )
+
   it('passes when no policy is configured', () => {
     expect(
       validateSiweTimestamps({}, { expirationTime: 0, notBefore: 0 }, NOW),
@@ -67,6 +89,17 @@ describe('validateSiweTimestamps', () => {
       NOW,
     )
     expect(err?.reason).toBe('exceeds_max')
+  })
+
+  it('compares fractional timestamps at the exact policy limit', () => {
+    const policy = { expirationTime: 600, notBefore: 0 }
+    const check = (expirationTime: string) =>
+      validateSiweTimestamps({ expirationTime }, policy, NOW)
+    expect(check('2026-01-01t00:11:00.000000z')).toBeNull()
+    expect(check('2026-01-01T01:11:00.000001+01:00')).toEqual({
+      field: 'expirationTime',
+      reason: 'exceeds_max',
+    })
   })
 
   it('rejects missing notBefore when configured', () => {
