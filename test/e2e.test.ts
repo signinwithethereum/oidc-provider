@@ -130,12 +130,18 @@ describe.skipIf(!serverAvailable)('siwe-oidc', () => {
       headers: { cookie: cookies },
     })
     cookies = mergeCookies(cookies, extractCookies(detailsRes))
-    return { uid, cookies, clientId: client.client_id as string, codeVerifier: pkce.verifier }
+    return {
+      uid,
+      cookies,
+      clientId: client.client_id as string,
+      codeVerifier: pkce.verifier,
+    }
   }
 
   /** Run the full SIWE auth flow and return tokens + the authorization code. */
   async function completeAuthFlow(scope = 'openid profile') {
-    const { uid, cookies, clientId, codeVerifier } = await startInteraction(scope)
+    const { uid, cookies, clientId, codeVerifier } =
+      await startInteraction(scope)
 
     const message = createSiweMessage({
       domain: new URL(BASE).host,
@@ -597,6 +603,19 @@ describe.skipIf(!serverAvailable)('siwe-oidc', () => {
   })
 
   describe('SIWE message validation', () => {
+    it('requires a signed string instead of JSON fields', async () => {
+      const { uid, cookies } = await startInteraction()
+      const res = await fetch(apiUrl(`/api/interaction/${uid}`), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', cookie: cookies },
+        body: JSON.stringify({ message: {}, signature: '0x' }),
+      })
+      expect(res.status).toBe(400)
+      expect((await res.json()).statusMessage).toBe(
+        'Missing message or signature',
+      )
+    })
+
     it('rejects SIWE message with empty address line', async () => {
       const { uid, cookies } = await startInteraction()
 
@@ -646,6 +665,35 @@ describe.skipIf(!serverAvailable)('siwe-oidc', () => {
       const body = await res.json()
       expect(body.statusMessage).toMatch(/Invalid SIWE message/)
     })
+
+    it.each(['URI', 'scheme'])(
+      'rejects a mismatched issuer %s',
+      async (field) => {
+        const { uid, cookies } = await startInteraction()
+        const issuer = new URL(BASE)
+        const otherScheme = issuer.protocol === 'https:' ? 'http' : 'https'
+        const message = createSiweMessage({
+          domain:
+            field === 'scheme'
+              ? `${otherScheme}://${issuer.host}`
+              : issuer.host,
+          address: account.address,
+          uri: field === 'URI' ? `${issuer.origin}/other` : issuer.origin,
+          chainId: 1,
+          nonce: hexNonce(uid),
+          expirationTime: defaultExpirationTime(),
+          resources: ['https://example.com/callback'],
+        })
+        const signature = await account.signMessage({ message })
+        const res = await fetch(apiUrl(`/api/interaction/${uid}`), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', cookie: cookies },
+          body: JSON.stringify({ message, signature }),
+        })
+        expect(res.status).toBe(400)
+        expect((await res.json()).statusMessage).toMatch(new RegExp(field, 'i'))
+      },
+    )
 
     it('rejects SIWE message with mismatched domain', async () => {
       const { uid, cookies } = await startInteraction()
@@ -748,7 +796,9 @@ describe.skipIf(!serverAvailable)('siwe-oidc', () => {
       const { uid, cookies } = await startInteraction()
 
       // Default policy is 600s + 60s grace; 7 days is well past.
-      const farFuture = new Date(Date.now() + 7 * 24 * 3600 * 1000).toISOString()
+      const farFuture = new Date(
+        Date.now() + 7 * 24 * 3600 * 1000,
+      ).toISOString()
       const message = createSiweMessage({
         domain: new URL(BASE).host,
         address: account.address,
@@ -790,7 +840,9 @@ describe.skipIf(!serverAvailable)('siwe-oidc', () => {
 
   describe('siwe proof claims', () => {
     it('includes siwe_message and siwe_signature when siwe scope is requested', async () => {
-      const { idToken, clientId } = await completeAuthFlow('openid profile siwe')
+      const { idToken, clientId } = await completeAuthFlow(
+        'openid profile siwe',
+      )
 
       const jwksData = await fetch(apiUrl('/jwks')).then((r) => r.json())
       const pubKey = await importJWK(jwksData.keys[0], 'RS256')
@@ -801,7 +853,9 @@ describe.skipIf(!serverAvailable)('siwe-oidc', () => {
 
       expect(claims).toHaveProperty('siwe_message')
       expect(claims).toHaveProperty('siwe_signature')
-      expect(claims.siwe_message).toContain('wants you to sign in with your Ethereum account')
+      expect(claims.siwe_message).toContain(
+        'wants you to sign in with your Ethereum account',
+      )
       expect(typeof claims.siwe_signature).toBe('string')
       expect((claims.siwe_signature as string).startsWith('0x')).toBe(true)
     })
