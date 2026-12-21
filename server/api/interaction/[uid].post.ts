@@ -29,8 +29,10 @@ export default defineEventHandler(async (event) => {
 
   const { message, signature } = (await readBody(event)) ?? {}
   if (
-    typeof message !== 'string' || !message ||
-    typeof signature !== 'string' || !signature
+    typeof message !== 'string' ||
+    !message ||
+    typeof signature !== 'string' ||
+    !signature
   ) {
     throw createError({
       statusCode: 400,
@@ -115,7 +117,10 @@ export default defineEventHandler(async (event) => {
       {
         signature,
         domain: issuer.host,
-        scheme: siweMessage.scheme === undefined ? undefined : issuer.protocol.slice(0, -1),
+        scheme:
+          siweMessage.scheme === undefined
+            ? undefined
+            : issuer.protocol.slice(0, -1),
         nonce: siweMessage.nonce,
         chainId: siweMessage.chainId,
         uri: issuer.origin,
