@@ -658,6 +658,29 @@ describe.skipIf(!serverAvailable)('siwe-oidc', () => {
       expect(body.statusMessage).toMatch(/Invalid SIWE message/)
     })
 
+    it.each(['URI', 'scheme'])('rejects a mismatched issuer %s', async (field) => {
+      const { uid, cookies } = await startInteraction()
+      const issuer = new URL(BASE)
+      const otherScheme = issuer.protocol === 'https:' ? 'http' : 'https'
+      const message = createSiweMessage({
+        domain: field === 'scheme' ? `${otherScheme}://${issuer.host}` : issuer.host,
+        address: account.address,
+        uri: field === 'URI' ? `${issuer.origin}/other` : issuer.origin,
+        chainId: 1,
+        nonce: hexNonce(uid),
+        expirationTime: defaultExpirationTime(),
+        resources: ['https://example.com/callback'],
+      })
+      const signature = await account.signMessage({ message })
+      const res = await fetch(apiUrl(`/api/interaction/${uid}`), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', cookie: cookies },
+        body: JSON.stringify({ message, signature }),
+      })
+      expect(res.status).toBe(400)
+      expect((await res.json()).statusMessage).toMatch(new RegExp(field, 'i'))
+    })
+
     it('rejects SIWE message with mismatched domain', async () => {
       const { uid, cookies } = await startInteraction()
 

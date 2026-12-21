@@ -27,9 +27,11 @@ export default defineEventHandler(async (event) => {
     })
   }
 
-  const body = await readBody(event)
-  const { message, signature } = body
-  if (typeof message !== 'string' || !message || !signature) {
+  const { message, signature } = (await readBody(event)) ?? {}
+  if (
+    typeof message !== 'string' || !message ||
+    typeof signature !== 'string' || !signature
+  ) {
     throw createError({
       statusCode: 400,
       statusMessage: 'Missing message or signature',
@@ -87,6 +89,7 @@ export default defineEventHandler(async (event) => {
   // when the operator sets a policy we require the field and bound how far
   // in the future it can be set.
   const { oidc } = useRuntimeConfig()
+  const issuer = new URL(oidc.baseUrl)
   const timestampError = validateSiweTimestamps(siweMessage, {
     expirationTime: oidc.siweExpirationTime,
     notBefore: oidc.siweNotBefore,
@@ -111,10 +114,11 @@ export default defineEventHandler(async (event) => {
     const { data } = await siweMessage.verify(
       {
         signature,
-        domain: new URL(oidc.baseUrl).host,
+        domain: issuer.host,
+        scheme: siweMessage.scheme === undefined ? undefined : issuer.protocol.slice(0, -1),
         nonce: siweMessage.nonce,
         chainId: siweMessage.chainId,
-        uri: siweMessage.uri,
+        uri: issuer.origin,
       },
       { config, strict: true },
     )
